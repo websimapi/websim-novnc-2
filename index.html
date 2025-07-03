@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <!--
+    noVNC example: lightweight example using minimal UI and features
+
+    This is a self-contained file which doesn't import WebUtil or external CSS.
+
+    Copyright (C) 2019 The noVNC authors
+    noVNC is licensed under the MPL 2.0 (see LICENSE.txt)
+    This file is licensed under the 2-Clause BSD license (see LICENSE.txt).
+
+    Connect parameters are provided in query string:
+        http://example.com/?host=HOST&port=PORT&scale=true
+    -->
+    <title>noVNC</title>
+
+    <style>
+      body {
+        margin: 0;
+        background-color: dimgrey;
+        height: 100%;
+        display: flex;
+        flex-direction: column-reverse;
+      }
+      html {
+        height: 100%;
+      }
+
+      #top_bar {
+        background-color: #6e84a3;
+        color: white;
+        font: bold 12px Helvetica;
+        padding: 6px 5px 4px 5px;
+        border-top: 1px outset;
+        display: none; /* Hide the top bar */
+      }
+      #status {
+        text-align: center;
+      }
+      #sendCtrlAltDelButton {
+        position: fixed;
+        bottom: 0px;
+        right: 0px;
+        border: 1px outset;
+        padding: 5px 5px 4px 5px;
+        cursor: pointer;
+      }
+
+      #screen {
+        flex: 1; /* fill remaining space */
+        overflow: hidden;
+      }
+
+
+      #warning-banner {
+        background-color: #ffff00;
+        color: #000000;
+        font: bold 11px Arial, sans-serif;
+        text-align: center;
+        padding: 4px 8px;
+        width: 100%;
+        box-sizing: border-box;
+        z-index: 1000;
+      }
+
+      #screenshotButton {
+        position: fixed;
+        top: 21px;
+        right: 0px;
+        background-color: #4CAF50;
+        color: white;
+        border: none;
+        padding: 4px 8px;
+        cursor: pointer;
+        font-size: 12px;
+        font-weight: bold;
+        z-index: 1001;
+      }
+
+      #screenshotButton:hover {
+        background-color: #45a049;
+      }
+
+      #screenshotButton:active {
+        background-color: #3d8b40;
+        transform: translateY(1px);
+      }
+
+      #chatContainer {
+        position: fixed;
+        bottom: 5px;
+        right: 5px;
+        width: 300px;
+        z-index: 1002;
+        font-family: Arial, sans-serif;
+      }
+
+      #chatMessages {
+        max-height: 200px;
+        overflow-y: auto;
+        margin-bottom: 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+        /* Hide scrollbar */
+        scrollbar-width: none; /* Firefox */
+        -ms-overflow-style: none; /* Internet Explorer 10+ */
+      }
+
+      /* Hide scrollbar for WebKit browsers */
+      #chatMessages::-webkit-scrollbar {
+        display: none;
+      }
+
+      #chatInput {
+        display: flex;
+        background: rgba(0, 0, 0, 0.8);
+        border-radius: 5px;
+        padding: 5px;
+        backdrop-filter: blur(5px);
+      }
+
+      #chatTextInput {
+        flex: 1;
+        padding: 8px;
+        border: none;
+        border-radius: 3px;
+        background: rgba(255, 255, 255, 0.9);
+        color: #333;
+        font-size: 12px;
+      }
+
+      #chatTextInput:focus {
+        outline: 2px solid #4CAF50;
+        background: white;
+      }
+
+      #chatSendButton {
+        margin-left: 5px;
+        padding: 8px 12px;
+        background: #4CAF50;
+        color: white;
+        border: none;
+        border-radius: 3px;
+        cursor: pointer;
+        font-size: 12px;
+        font-weight: bold;
+      }
+
+      #chatSendButton:hover {
+        background: #45a049;
+      }
+
+      #chatSendButton:disabled {
+        background: #666;
+        cursor: not-allowed;
+      }
+
+      .chat-message {
+        background: rgba(0, 0, 0, 0.8);
+        color: white;
+        padding: 8px 10px;
+        border-radius: 15px;
+        font-size: 12px;
+        backdrop-filter: blur(5px);
+        border: 1px solid rgba(255, 255, 255, 0.2);
+        animation: fadeIn 0.3s ease-in, fadeOut 0.5s ease-out 4.5s forwards;
+        word-wrap: break-word;
+        max-width: 100%;
+      }
+
+      .chat-message .username {
+        font-weight: bold;
+        margin-right: 5px;
+      }
+
+      .chat-message.own-message {
+        background: rgba(76, 175, 80, 0.8);
+        align-self: flex-end;
+      }
+
+      @keyframes fadeIn {
+        from { opacity: 0; transform: translateY(10px); }
+        to { opacity: 1; transform: translateY(0); }
+      }
+
+      @keyframes fadeOut {
+        to { opacity: 0; transform: translateY(-10px); }
+      }
+    </style>
+
+    <script type="module" crossorigin="anonymous">
+      // RFB holds the API to connect and communicate with a VNC server
+      import RFB from "./core/rfb.js";
+
+      let rfb;
+      let desktopName;
+
+      // When this function is called we have
+      // successfully connected to a server
+      function connectedToServer(e) {
+        status("Connected to " + desktopName);
+      }
+
+      // This function is called when we are disconnected
+      function disconnectedFromServer(e) {
+        if (e.detail.clean) {
+          status("Disconnected");
+        } else {
+          status("Something went wrong, connection is closed");
+        }
+      }
+
+      // When this function is called, the server requires
+      // credentials to authenticate
+      function credentialsAreRequired(e) {
+        const password = prompt("Password required:");
+        rfb.sendCredentials({ password: password });
+      }
+
+      // When this function is called we have received
+      // a desktop name from the server
+      function updateDesktopName(e) {
+        desktopName = e.detail.name;
+      }
+
+      // When this function is called we have received
+      // clipboard data from the server
+      function handleClipboardFromServer(e) {
+        const clipboardText = e.detail.text;
+        console.log('Received clipboard data from server:', clipboardText.substring(0, 50) + '...');
+        
+        // Copy the server's clipboard data to the local clipboard
+        navigator.clipboard.writeText(clipboardText).then(() => {
+          console.log('Successfully copied server clipboard data to local clipboard');
+        }).catch(err => {
+          console.error('Failed to write server clipboard data to local clipboard:', err);
+        });
+      }
+
+      // Since most operating systems will catch Ctrl+Alt+Del
+      // before they get a chance to be intercepted by the browser,
+      // we provide a way to emulate this key sequence.
+      function sendCtrlAltDel() {
+        rfb.sendCtrlAltDel();
+        return false;
+      }
+
+      // Show a status text in the top bar
+      function status(text) {
+        document.getElementById("status").textContent = text;
+      }
+
+      // This function extracts the value of one variable from the
+      // query string. If the variable isn't defined in the URL
+      // it returns the default value instead.
+      function readQueryVariable(name, defaultValue) {
+        // A URL with a query parameter can look like this:
+        // https://www.example.com?myqueryparam=myvalue
+        //
+        // Note that we use location.href instead of location.search
+        // because Firefox < 53 has a bug w.r.t location.search
+        const re = new RegExp(".*[?&]" + name + "=([^&#]*)"),
+          match = document.location.href.match(re);
+
+        if (match) {
+          // We have to decode the URL since want the cleartext value
+          return decodeURIComponent(match[1]);
+        }
+
+        return defaultValue;
+      }
+
+      document.getElementById("sendCtrlAltDelButton").onclick = sendCtrlAltDel;
+
+      // Read parameters specified in the URL query string
+      // By default, use the host and port of server that served this file
+      const host = readQueryVariable("host", window.location.hostname);
+      let port = readQueryVariable("port", window.location.port);
+      const password = readQueryVariable("password", "wrongpass");
+      const path = readQueryVariable("path", "__vm/vnc-proxy");
+
+      // | | |         | | |
+      // | | | Connect | | |
+      // v v v         v v v
+
+      status("Connecting");
+
+      // Build the websocket URL used to connect
+      let url;
+      if (window.location.protocol === "https:") {
+        url = "wss";
+      } else {
+        url = "ws";
+      }
+      url += "://" + host;
+      if (port) {
+        url += ":" + port;
+      }
+      url += "/" + path;
+
+      // Creating a new RFB object will start a new connection
+      rfb = new RFB(document.getElementById("screen"), url, {
+        credentials: { password: password },
+      });
+      
+      // Explicitly expose rfb to window for clipboard functionality
+      window.rfb = rfb;
+
+      // Add listeners to important events from the RFB module
+      rfb.addEventListener("connect", connectedToServer);
+      rfb.addEventListener("disconnect", disconnectedFromServer);
+      rfb.addEventListener("credentialsrequired", credentialsAreRequired);
+      rfb.addEventListener("desktopname", updateDesktopName);
+      rfb.addEventListener("clipboard", handleClipboardFromServer);
+
+      // Set parameters that can be changed on an active connection
+      rfb.viewOnly = readQueryVariable("view_only", false);
+
+      rfb.scaleViewport = true;
+      rfb.resizeSession = false;
+      rfb.showDotCursor = true;
+    </script>
+  </head>
+
+  <body>
+    <div id="top_bar">
+      <div id="status">Loading</div>
+      <div id="sendCtrlAltDelButton" style="display: none">Send CtrlAltDel</div>
+    </div>
+    <div id="screen">
+      <!-- This is where the remote screen will appear -->
+    </div>
+    <div id="warning-banner">
+      WARNING SHARED DEVICE DO NOT ENTER PRIVATE INFORMATION OR PASSWORDS
+    </div>
+    <button id="screenshotButton">Screenshot</button>
+    <div id="chatContainer">
+      <div id="chatMessages"></div>
+      <div id="chatInput">
+        <input type="text" id="chatTextInput" placeholder="Type a message..." maxlength="200">
+        <button id="chatSendButton">Send</button>
+      </div>
+    </div>
+    <input
+      type="hidden"
+      id="hidden_clipboard_reciver"
+      onclick="write_clipboard()"
+      value=""
+    />
+    <input
+      type="hidden"
+      id="hidden_clipboard_sender"
+      onclick="send_clipboard()"
+      value=""
+    />
+  <script defer src="https://static.cloudflareinsights.com/beacon.min.js/v8c78df7c7c0f484497ecbca7046644da1771523124516" integrity="sha512-8DS7rgIrAmghBFwoOTujcf6D9rXvH8xm8JQ1Ja01h9QX8EzXldiszufYa4IFfKdLUKTTrnSFXLDkUEOTrZQ8Qg==" data-cf-beacon='{"version":"2024.11.0","token":"4c6229722a6346bc8eb5cb0e5eae5d41","server_timing":{"name":{"cfCacheStatus":true,"cfEdge":true,"cfExtPri":true,"cfL4":true,"cfOrigin":true,"cfSpeedBrain":true},"location_startswith":null}}' crossorigin="anonymous"></script>
+</body>
+  <script src="vnc-paste.js"></script>
+  <script src="audio-client.js"></script>
+  <script src="tools.js"></script>
+  <script src="multiplayer-cursors.js"></script>
+  <script>
+    // Connect screenshot button to screenshot tool
+    document.addEventListener('DOMContentLoaded', () => {
+      const screenshotBtn = document.getElementById('screenshotButton');
+      if (screenshotBtn) {
+        screenshotBtn.addEventListener('click', () => {
+          if (window.screenshot) {
+            window.screenshot();
+          } else {
+            console.error('Screenshot function not available');
+          }
+        });
+      }
+    });
+  </script>
+</html>

@@ -187,6 +187,12 @@ class MultiplayerCursors {
             messageElement.classList.add('own-message');
         }
 
+        // Special styling for AI messages
+        if (data.isAI || data.username === 'Websim AI') {
+            messageElement.style.background = 'rgba(0, 255, 136, 0.8)';
+            messageElement.style.borderLeft = '3px solid #00ff88';
+        }
+
         // Create message content
         const usernameSpan = document.createElement('span');
         usernameSpan.className = 'username';
@@ -586,10 +592,131 @@ class WebsimAI {
         }
     }
 
+    async executeAIAction(analysis) {
+        if (!analysis || !this.isActive) return;
+
+        const status = document.getElementById('aiStatus');
+        status.textContent = `Status: ${analysis.action} - ${analysis.reasoning}`;
+
+        // Send chat message about the action
+        this.sendAIChatMessage(`🤖 AI Action: ${analysis.action} - ${analysis.reasoning}`);
+
+        switch (analysis.action) {
+            case 'click':
+                if (analysis.coordinates) {
+                    await this.simulateClick(analysis.coordinates.x, analysis.coordinates.y);
+                }
+                break;
+
+            case 'type':
+                if (analysis.text) {
+                    await this.simulateTyping(analysis.text);
+                }
+                break;
+
+            case 'navigate':
+                // Navigate to websim.com
+                await this.navigateToWebsim();
+                break;
+
+            case 'wait':
+                // Just wait for next cycle
+                console.log('AI waiting:', analysis.reasoning);
+                break;
+        }
+    }
+
+    sendAIChatMessage(message) {
+        if (!this.mp.room) return;
+
+        // Send AI chat message via multiplayer
+        this.mp.room.send({
+            type: 'chat',
+            message: message,
+            username: 'Websim AI',
+            timestamp: Date.now(),
+            echo: true,
+            isAI: true
+        });
+    }
+
+    async simulateClick(percentX, percentY) {
+        if (!this.mp.canvasRect) return;
+
+        // Send chat message about the click
+        this.sendAIChatMessage(`🎯 Clicking at position ${percentX.toFixed(1)}%, ${percentY.toFixed(1)}%`);
+
+        // Update AI cursor position
+        this.position.x = percentX;
+        this.position.y = percentY;
+        this.updateAICursorPosition();
+
+        // Send multiplayer cursor update
+        if (this.mp.room) {
+            this.mp.room.updatePresence({
+                aiCursorX: percentX,
+                aiCursorY: percentY,
+                aiAction: 'click',
+                timestamp: Date.now()
+            });
+        }
+
+        // Animate cursor movement
+        await this.animateToPosition(percentX, percentY);
+
+        // Simulate VNC click
+        await this.sendVNCClick(percentX, percentY);
+
+        console.log(`AI clicked at ${percentX}%, ${percentY}%`);
+    }
+
+    async simulateTyping(text) {
+        if (!this.mp.room) return;
+
+        // Send chat message about typing
+        this.sendAIChatMessage(`⌨️ Typing: "${text}"`);
+
+        // Update presence to show typing
+        this.mp.room.updatePresence({
+            aiAction: 'typing',
+            aiText: text.substring(0, 50) + '...',
+            timestamp: Date.now()
+        });
+
+        // Type character by character
+        for (let char of text) {
+            await this.sendVNCKeypress(char);
+            await this.delay(100); // Small delay between keystrokes
+        }
+
+        console.log(`AI typed: ${text}`);
+    }
+
+    async navigateToWebsim() {
+        // Send chat message about navigation
+        this.sendAIChatMessage(`🌐 Navigating to websim.com`);
+
+        // Type websim.com in address bar (assuming browser is open)
+        await this.simulateClick(50, 5); // Click address bar
+        await this.delay(500);
+        
+        // Clear and type URL
+        await this.sendVNCKeyCombo(['ctrl', 'a']); // Select all
+        await this.delay(200);
+        await this.simulateTyping('https://websim.com');
+        await this.delay(500);
+        await this.sendVNCKeypress('Enter');
+        
+        console.log('AI navigating to websim.com');
+    }
+
     async takeScreenshotAndAnalyze() {
         if (!this.mp.canvas) return null;
 
         try {
+            // Send chat message about screenshot analysis
+            this.sendAIChatMessage(`📸 Taking screenshot and analyzing...`);
+
             // Take screenshot
             const blob = await new Promise(resolve => {
                 this.mp.canvas.toBlob(resolve, 'image/png');
@@ -608,10 +735,16 @@ class WebsimAI {
                 timestamp: Date.now()
             };
 
+            // Send chat message about analysis result
+            if (analysis && analysis.reasoning) {
+                this.sendAIChatMessage(`🧠 Analysis: ${analysis.reasoning}`);
+            }
+
             console.log('AI Screenshot Analysis:', analysis);
             return analysis;
 
         } catch (error) {
+            this.sendAIChatMessage(`❌ Screenshot analysis failed: ${error.message}`);
             console.error('Screenshot analysis error:', error);
             return null;
         }
@@ -664,126 +797,6 @@ Respond with JSON containing:
                 reasoning: "Analysis failed, waiting for next cycle"
             };
         }
-    }
-
-    async executeAIAction(analysis) {
-        if (!analysis || !this.isActive) return;
-
-        const status = document.getElementById('aiStatus');
-        status.textContent = `Status: ${analysis.action} - ${analysis.reasoning}`;
-
-        switch (analysis.action) {
-            case 'click':
-                if (analysis.coordinates) {
-                    await this.simulateClick(analysis.coordinates.x, analysis.coordinates.y);
-                }
-                break;
-
-            case 'type':
-                if (analysis.text) {
-                    await this.simulateTyping(analysis.text);
-                }
-                break;
-
-            case 'navigate':
-                // Navigate to websim.com
-                await this.navigateToWebsim();
-                break;
-
-            case 'wait':
-                // Just wait for next cycle
-                console.log('AI waiting:', analysis.reasoning);
-                break;
-        }
-    }
-
-    async simulateClick(percentX, percentY) {
-        if (!this.mp.canvasRect) return;
-
-        // Update AI cursor position
-        this.position.x = percentX;
-        this.position.y = percentY;
-        this.updateAICursorPosition();
-
-        // Send multiplayer cursor update
-        if (this.mp.room) {
-            this.mp.room.updatePresence({
-                aiCursorX: percentX,
-                aiCursorY: percentY,
-                aiAction: 'click',
-                timestamp: Date.now()
-            });
-        }
-
-        // Animate cursor movement
-        await this.animateToPosition(percentX, percentY);
-
-        // Simulate VNC click
-        await this.sendVNCClick(percentX, percentY);
-
-        console.log(`AI clicked at ${percentX}%, ${percentY}%`);
-    }
-
-    async simulateTyping(text) {
-        if (!this.mp.room) return;
-
-        // Update presence to show typing
-        this.mp.room.updatePresence({
-            aiAction: 'typing',
-            aiText: text.substring(0, 50) + '...',
-            timestamp: Date.now()
-        });
-
-        // Type character by character
-        for (let char of text) {
-            await this.sendVNCKeypress(char);
-            await this.delay(100); // Small delay between keystrokes
-        }
-
-        console.log(`AI typed: ${text}`);
-    }
-
-    async navigateToWebsim() {
-        // Type websim.com in address bar (assuming browser is open)
-        await this.simulateClick(50, 5); // Click address bar
-        await this.delay(500);
-        
-        // Clear and type URL
-        await this.sendVNCKeyCombo(['ctrl', 'a']); // Select all
-        await this.delay(200);
-        await this.simulateTyping('https://websim.com');
-        await this.delay(500);
-        await this.sendVNCKeypress('Enter');
-        
-        console.log('AI navigating to websim.com');
-    }
-
-    async animateToPosition(targetX, targetY) {
-        const steps = 20;
-        const currentX = this.position.x;
-        const currentY = this.position.y;
-        
-        for (let i = 0; i <= steps; i++) {
-            const progress = i / steps;
-            const x = currentX + (targetX - currentX) * progress;
-            const y = currentY + (targetY - currentY) * progress;
-            
-            this.position.x = x;
-            this.position.y = y;
-            this.updateAICursorPosition();
-            
-            await this.delay(30);
-        }
-    }
-
-    updateAICursorPosition() {
-        if (!this.aiCursor || !this.mp.canvasRect) return;
-
-        const x = this.mp.canvasRect.left + (this.position.x / 100) * this.mp.canvasRect.width;
-        const y = this.mp.canvasRect.top + (this.position.y / 100) * this.mp.canvasRect.height;
-
-        this.aiCursor.style.left = x + 'px';
-        this.aiCursor.style.top = y + 'px';
     }
 
     async sendVNCClick(percentX, percentY) {

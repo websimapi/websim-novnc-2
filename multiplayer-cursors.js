@@ -421,10 +421,22 @@ class WebsimAI {
         this.currentActionCount = 0;
         this.actionQueue = []; // Queue for planned actions
         this.currentPlan = null; // Current multi-step plan
+        this.tabLockActive = false;
+        this.rapidClickMode = false;
+        this.navigationHistory = []; // Track where we've been
+        this.lastKnownWebsimLocation = null;
         
-        // Bind methods to avoid 'this' issues
+        // Bind ALL methods to avoid 'this' issues
         this.updateAICursorPosition = this.updateAICursorPosition.bind(this);
         this.createAICursor = this.createAICursor.bind(this);
+        this.sendAIChatMessage = this.sendAIChatMessage.bind(this);
+        this.takeScreenshotAndAnalyze = this.takeScreenshotAndAnalyze.bind(this);
+        this.simulateClick = this.simulateClick.bind(this);
+        this.simulateTyping = this.simulateTyping.bind(this);
+        this.navigateToWebsim = this.navigateToWebsim.bind(this);
+        this.handleTabLock = this.handleTabLock.bind(this);
+        this.rapidClick = this.rapidClick.bind(this);
+        this.returnToWebsim = this.returnToWebsim.bind(this);
         
         this.init();
     }
@@ -432,47 +444,139 @@ class WebsimAI {
     async init() {
         this.createAICursor();
         this.addAIControls();
+        this.setupTabLock();
         console.log('Websim AI initialized');
     }
 
-    createAICursor() {
-        this.aiCursor = document.createElement('div');
-        this.aiCursor.style.cssText = `
-            position: fixed;
-            pointer-events: none;
-            z-index: 10001;
-            width: 28px;
-            height: 28px;
-            display: block;
-            opacity: 0.95;
-            transition: all 0.4s ease;
-        `;
+    setupTabLock() {
+        // Prevent tab switching when AI is active
+        document.addEventListener('keydown', this.handleTabLock, true);
+        console.log('Tab lock system initialized');
+    }
 
-        this.aiCursor.innerHTML = `
-            <svg width="28" height="28" viewBox="0 0 30 30" style="filter: drop-shadow(3px 3px 6px rgba(0,0,0,0.8)); position: absolute; top: -3px; left: -6px;">
-                <path fill="#00ff88" stroke='#fff' stroke-width='2.5' stroke-linejoin='round' d='M18 14.88 8.16 3.15c-.26-.31-.76-.12-.76.28v15.31c0 .36.42.56.7.33l3.1-2.6 1.55 4.25c.08.22.33.34.55.26l1.61-.59a.43.43 0 0 0 .26-.55l-1.55-4.25h4.05c.36 0 .56-.42.33-.7Z'></path>
-                <circle cx="23" cy="7" r="4" fill="#00ff88" stroke="#fff" stroke-width="2"/>
-                <text x="23" y="9" text-anchor="middle" fill="#fff" font-size="7" font-weight="bold">AI</text>
-            </svg>
-            <div style="
-                position: absolute;
-                top: 20px;
-                left: 10px;
-                background: linear-gradient(45deg, #00ff88, #00cc6a);
-                color: white;
-                padding: 4px 10px;
-                border-radius: 6px;
-                font-size: 13px;
-                font-weight: bold;
-                white-space: nowrap;
-                box-shadow: 3px 3px 8px rgba(0,0,0,0.6);
-                border: 2px solid rgba(255,255,255,0.4);
-                text-shadow: 1px 1px 2px rgba(0,0,0,0.8);
-            ">🤖 Websim AI</div>
-        `;
+    handleTabLock(event) {
+        if (!this.tabLockActive) return;
 
-        document.body.appendChild(this.aiCursor);
-        this.updateAICursorPosition();
+        // Block common tab switching combinations
+        const isTabSwitch = (
+            (event.ctrlKey && event.key === 'Tab') ||
+            (event.ctrlKey && event.key === 'PageUp') ||
+            (event.ctrlKey && event.key === 'PageDown') ||
+            (event.ctrlKey && event.shiftKey && event.key === 'Tab') ||
+            (event.altKey && event.key === 'Tab') ||
+            (event.metaKey && event.key === 'Tab')
+        );
+
+        if (isTabSwitch) {
+            event.preventDefault();
+            event.stopPropagation();
+            this.sendAIChatMessage(`🔒 Tab switching blocked - AI is working!`);
+            console.log('Blocked tab switch attempt while AI is active');
+        }
+    }
+
+    activateTabLock() {
+        this.tabLockActive = true;
+        this.sendAIChatMessage(`🔒 Tab lock activated - Users cannot switch tabs while AI works`);
+    }
+
+    deactivateTabLock() {
+        this.tabLockActive = false;
+        this.sendAIChatMessage(`🔓 Tab lock deactivated - Users can switch tabs again`);
+    }
+
+    async rapidClick(percentX, percentY, clickCount = 5, delay = 100) {
+        this.rapidClickMode = true;
+        this.sendAIChatMessage(`⚡ Rapid clicking ${clickCount} times at ${percentX.toFixed(1)}%, ${percentY.toFixed(1)}%`);
+        
+        // Move to position first
+        await this.animateToPosition(percentX, percentY, 300); // Faster animation
+        
+        // Perform rapid clicks
+        for (let i = 0; i < clickCount; i++) {
+            await this.sendVNCClick(percentX, percentY);
+            await this.delay(delay);
+            
+            // Visual feedback
+            if (this.aiCursor) {
+                this.aiCursor.style.transform = `scale(${1.2 - (i * 0.04)})`;
+            }
+        }
+        
+        // Reset cursor scale
+        if (this.aiCursor) {
+            this.aiCursor.style.transform = 'scale(1)';
+        }
+        
+        this.rapidClickMode = false;
+        this.sendAIChatMessage(`✅ Rapid clicking completed`);
+    }
+
+    recordNavigationState() {
+        const currentState = {
+            position: { ...this.position },
+            timestamp: Date.now(),
+            screenshot: this.lastScreenshot ? this.lastScreenshot.dataUrl : null,
+            url: 'current_page' // Could be enhanced to detect actual URL
+        };
+        
+        this.navigationHistory.push(currentState);
+        
+        // Keep only last 10 states
+        if (this.navigationHistory.length > 10) {
+            this.navigationHistory.shift();
+        }
+    }
+
+    async returnToWebsim() {
+        this.sendAIChatMessage(`🔄 Attempting to return to websim.com...`);
+        
+        // Try multiple strategies to get back to websim
+        const strategies = [
+            // Strategy 1: Use browser back button
+            async () => {
+                await this.sendVNCKeyCombo(['alt', 'Left']);
+                await this.delay(2000);
+            },
+            
+            // Strategy 2: Try address bar navigation
+            async () => {
+                await this.simulateClick(50, 5); // Click address bar
+                await this.delay(500);
+                await this.sendVNCKeyCombo(['ctrl', 'a']); // Select all
+                await this.delay(200);
+                await this.simulateTyping('https://websim.com');
+                await this.delay(500);
+                await this.sendVNCKeypress('Enter');
+                await this.delay(3000);
+            },
+            
+            // Strategy 3: Use browser home button if visible
+            async () => {
+                await this.simulateClick(10, 5); // Try home button area
+                await this.delay(1000);
+            }
+        ];
+        
+        for (let i = 0; i < strategies.length; i++) {
+            try {
+                this.sendAIChatMessage(`🔄 Trying return strategy ${i + 1}/3...`);
+                await strategies[i]();
+                
+                // Take screenshot to verify if we're back
+                const analysis = await this.takeScreenshotAndAnalyze();
+                if (analysis && analysis.current_state && analysis.current_state.includes('websim')) {
+                    this.sendAIChatMessage(`✅ Successfully returned to websim.com!`);
+                    this.lastKnownWebsimLocation = { ...this.position };
+                    return true;
+                }
+            } catch (error) {
+                console.error(`Return strategy ${i + 1} failed:`, error);
+            }
+        }
+        
+        this.sendAIChatMessage(`❌ Could not return to websim.com automatically`);
+        return false;
     }
 
     sendAIChatMessage(message) {
@@ -506,7 +610,7 @@ class WebsimAI {
             z-index: 10002;
             border: 1px solid #00ff88;
             backdrop-filter: blur(5px);
-            min-width: 200px;
+            min-width: 220px;
         `;
 
         controlPanel.innerHTML = `
@@ -520,6 +624,7 @@ class WebsimAI {
                 cursor: pointer;
                 font-weight: bold;
                 margin-right: 5px;
+                margin-bottom: 5px;
             ">Start AI</button>
             <button id="aiScreenshot" style="
                 background: #0088ff;
@@ -529,7 +634,30 @@ class WebsimAI {
                 border-radius: 4px;
                 cursor: pointer;
                 font-weight: bold;
+                margin-bottom: 5px;
             ">Analyze</button>
+            <br>
+            <button id="aiTabLock" style="
+                background: #ff8800;
+                color: white;
+                border: none;
+                padding: 6px 12px;
+                border-radius: 4px;
+                cursor: pointer;
+                font-weight: bold;
+                margin-right: 5px;
+                margin-bottom: 5px;
+            ">Tab Lock</button>
+            <button id="aiReturn" style="
+                background: #8800ff;
+                color: white;
+                border: none;
+                padding: 6px 12px;
+                border-radius: 4px;
+                cursor: pointer;
+                font-weight: bold;
+                margin-bottom: 5px;
+            ">Return</button>
             <div id="aiStatus" style="
                 margin-top: 8px;
                 font-size: 11px;
@@ -546,6 +674,11 @@ class WebsimAI {
                 font-size: 11px;
                 color: #666;
             ">Queue: 0 pending</div>
+            <div id="aiTabLockStatus" style="
+                margin-top: 4px;
+                font-size: 11px;
+                color: #ff8800;
+            ">Tab Lock: OFF</div>
         `;
 
         document.body.appendChild(controlPanel);
@@ -559,35 +692,40 @@ class WebsimAI {
             this.createActionPlan();
         });
 
-        // Update queue display periodically
+        document.getElementById('aiTabLock').addEventListener('click', () => {
+            this.toggleTabLock();
+        });
+
+        document.getElementById('aiReturn').addEventListener('click', () => {
+            this.returnToWebsim();
+        });
+
+        // Update displays periodically
         setInterval(() => {
             const queueDisplay = document.getElementById('aiQueue');
+            const tabLockDisplay = document.getElementById('aiTabLockStatus');
             if (queueDisplay) {
                 queueDisplay.textContent = `Queue: ${this.actionQueue.length} pending`;
+            }
+            if (tabLockDisplay) {
+                tabLockDisplay.textContent = `Tab Lock: ${this.tabLockActive ? 'ON' : 'OFF'}`;
+                tabLockDisplay.style.color = this.tabLockActive ? '#ff4444' : '#ff8800';
             }
         }, 1000);
     }
 
-    toggleAI() {
-        const button = document.getElementById('aiToggle');
-        const status = document.getElementById('aiStatus');
-
-        if (this.isActive) {
-            this.stopAI();
-            button.textContent = 'Start AI';
-            button.style.background = '#00ff88';
-            status.textContent = 'Status: Stopped';
+    toggleTabLock() {
+        if (this.tabLockActive) {
+            this.deactivateTabLock();
         } else {
-            this.startAI();
-            button.textContent = 'Stop AI';
-            button.style.background = '#ff4444';
-            status.textContent = 'Status: Active';
+            this.activateTabLock();
         }
     }
 
     startAI() {
         this.isActive = true;
         this.currentActionCount = 0;
+        this.activateTabLock(); // Automatically activate tab lock when AI starts
         console.log('Websim AI started');
         
         // Start the AI action loop
@@ -603,6 +741,7 @@ class WebsimAI {
 
     stopAI() {
         this.isActive = false;
+        this.deactivateTabLock(); // Deactivate tab lock when AI stops
         if (this.actionInterval) {
             clearInterval(this.actionInterval);
             this.actionInterval = null;
@@ -641,67 +780,6 @@ class WebsimAI {
         } catch (error) {
             console.error('AI planning error:', error);
             this.sendAIChatMessage(`❌ Planning failed: ${error.message}`);
-        }
-    }
-
-    async executeQueuedAction() {
-        if (this.actionQueue.length === 0) return;
-
-        const action = this.actionQueue.shift();
-        const status = document.getElementById('aiStatus');
-        
-        status.textContent = `Status: ${action.type} - ${action.description}`;
-        this.sendAIChatMessage(`🎯 Step ${this.currentPlan.actions.length - this.actionQueue.length}/${this.currentPlan.actions.length}: ${action.description}`);
-
-        try {
-            switch (action.type) {
-                case 'click':
-                    if (action.coordinates) {
-                        await this.simulateClick(action.coordinates.x, action.coordinates.y);
-                    }
-                    break;
-
-                case 'type':
-                    if (action.text) {
-                        await this.simulateTyping(action.text);
-                    }
-                    break;
-
-                case 'navigate':
-                    await this.navigateToWebsim();
-                    break;
-
-                case 'scroll':
-                    await this.simulateScroll(action.direction || 'down', action.amount || 3);
-                    break;
-
-                case 'key_combo':
-                    if (action.keys) {
-                        await this.sendVNCKeyCombo(action.keys);
-                    }
-                    break;
-
-                case 'wait':
-                    await this.delay(action.duration || 2000);
-                    break;
-            }
-
-            // If more actions in queue, schedule next one
-            if (this.actionQueue.length > 0) {
-                setTimeout(() => {
-                    this.executeQueuedAction();
-                }, action.delay || 1000);
-            } else {
-                this.sendAIChatMessage(`✅ Plan completed! Taking new screenshot to assess results.`);
-                // Take a new screenshot after plan completion
-                setTimeout(() => {
-                    this.takeScreenshotAndAnalyze();
-                }, 2000);
-            }
-
-        } catch (error) {
-            console.error('Action execution error:', error);
-            this.sendAIChatMessage(`❌ Action failed: ${action.description} - ${error.message}`);
         }
     }
 
@@ -748,25 +826,35 @@ class WebsimAI {
 
 Your primary goal: Navigate to websim.com and use the prompt input to create something interesting.
 
+Enhanced capabilities:
+- You can rapid click when needed (use rapid_click action)
+- You can return to previous locations if you get lost
+- You focus intensely on websim.com tasks
+- You can detect if you're off-track and course-correct
+
 Current context awareness:
 - This is a VNC session showing a desktop/browser
 - You need to identify the current state and plan multiple sequential actions
 - Focus on websim.com tasks only
 - Plan 3-7 actions per sequence for efficiency
+- Use rapid clicking for stubborn elements
+- Always verify you're still on websim.com
 
 Respond with JSON containing a comprehensive action plan:
 {
   "current_state": "description of what you see",
   "goal": "what you want to accomplish",
+  "is_on_websim": true/false,
   "actions": [
     {
-      "type": "click|type|navigate|scroll|key_combo|wait",
+      "type": "click|type|navigate|scroll|key_combo|wait|rapid_click|return_to_websim",
       "description": "clear description of this step",
       "coordinates": {"x": percentage, "y": percentage},
       "text": "text to type if needed",
-      "keys": ["ctrl", "a"] // for key combinations,
+      "keys": ["ctrl", "a"], // for key combinations
       "direction": "up|down", // for scroll
       "amount": 3, // scroll amount
+      "click_count": 5, // for rapid_click
       "delay": 1000 // milliseconds to wait before next action
     }
   ],
@@ -778,7 +866,7 @@ Respond with JSON containing a comprehensive action plan:
                         content: [
                             {
                                 type: "text",
-                                text: "Analyze this VNC screenshot and create a detailed action plan to navigate websim.com and use it effectively. Plan multiple steps in sequence. Coordinates should be percentages (0-100)."
+                                text: "Analyze this VNC screenshot and create a detailed action plan to navigate websim.com and use it effectively. Plan multiple steps in sequence. Use rapid clicking if needed. Coordinates should be percentages (0-100)."
                             },
                             {
                                 type: "image_url",
@@ -797,6 +885,7 @@ Respond with JSON containing a comprehensive action plan:
             return {
                 current_state: "Analysis failed",
                 goal: "Wait and retry",
+                is_on_websim: false,
                 actions: [
                     {
                         type: "wait",
@@ -806,6 +895,83 @@ Respond with JSON containing a comprehensive action plan:
                 ],
                 reasoning: "AI analysis encountered an error, waiting before next attempt"
             };
+        }
+    }
+
+    async executeQueuedAction() {
+        if (this.actionQueue.length === 0) return;
+
+        const action = this.actionQueue.shift();
+        const status = document.getElementById('aiStatus');
+        
+        status.textContent = `Status: ${action.type} - ${action.description}`;
+        this.sendAIChatMessage(`🎯 Step ${this.currentPlan.actions.length - this.actionQueue.length}/${this.currentPlan.actions.length}: ${action.description}`);
+
+        // Record navigation state before major actions
+        if (['click', 'navigate', 'rapid_click', 'return_to_websim'].includes(action.type)) {
+            this.recordNavigationState();
+        }
+
+        try {
+            switch (action.type) {
+                case 'click':
+                    if (action.coordinates) {
+                        await this.simulateClick(action.coordinates.x, action.coordinates.y);
+                    }
+                    break;
+
+                case 'rapid_click':
+                    if (action.coordinates) {
+                        const clickCount = action.click_count || 5;
+                        await this.rapidClick(action.coordinates.x, action.coordinates.y, clickCount);
+                    }
+                    break;
+
+                case 'type':
+                    if (action.text) {
+                        await this.simulateTyping(action.text);
+                    }
+                    break;
+
+                case 'navigate':
+                    await this.navigateToWebsim();
+                    break;
+
+                case 'return_to_websim':
+                    await this.returnToWebsim();
+                    break;
+
+                case 'scroll':
+                    await this.simulateScroll(action.direction || 'down', action.amount || 3);
+                    break;
+
+                case 'key_combo':
+                    if (action.keys) {
+                        await this.sendVNCKeyCombo(action.keys);
+                    }
+                    break;
+
+                case 'wait':
+                    await this.delay(action.duration || 2000);
+                    break;
+            }
+
+            // If more actions in queue, schedule next one
+            if (this.actionQueue.length > 0) {
+                setTimeout(() => {
+                    this.executeQueuedAction();
+                }, action.delay || 1000);
+            } else {
+                this.sendAIChatMessage(`✅ Plan completed! Taking new screenshot to assess results.`);
+                // Take a new screenshot after plan completion
+                setTimeout(() => {
+                    this.takeScreenshotAndAnalyze();
+                }, 2000);
+            }
+
+        } catch (error) {
+            console.error('Action execution error:', error);
+            this.sendAIChatMessage(`❌ Action failed: ${action.description} - ${error.message}`);
         }
     }
 
@@ -1088,10 +1254,10 @@ Respond with JSON containing:
         this.aiCursor.style.top = y + 'px';
     }
 
-    async animateToPosition(percentX, percentY) {
+    async animateToPosition(percentX, percentY, duration = 1000) {
         if (!this.aiCursor || !this.mp.canvasRect) return;
 
-        const steps = 20;
+        const steps = Math.floor(duration / 50); // 50ms per step
         const startX = this.position.x;
         const startY = this.position.y;
         const deltaX = percentX - startX;
@@ -1099,8 +1265,10 @@ Respond with JSON containing:
 
         for (let i = 0; i <= steps; i++) {
             const progress = i / steps;
-            const currentX = startX + (deltaX * progress);
-            const currentY = startY + (deltaY * progress);
+            // Use easing function for smoother animation
+            const easeProgress = 1 - Math.pow(1 - progress, 3);
+            const currentX = startX + (deltaX * easeProgress);
+            const currentY = startY + (deltaY * easeProgress);
 
             this.position.x = currentX;
             this.position.y = currentY;

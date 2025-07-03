@@ -475,6 +475,22 @@ class WebsimAI {
         this.updateAICursorPosition();
     }
 
+    sendAIChatMessage(message) {
+        if (!this.mp.room) return;
+
+        // Send AI chat message via multiplayer
+        this.mp.room.send({
+            type: 'chat',
+            message: message,
+            username: 'Websim AI',
+            isAI: true,
+            timestamp: Date.now(),
+            echo: true
+        });
+
+        console.log('AI sent chat message:', message);
+    }
+
     addAIControls() {
         const controlPanel = document.createElement('div');
         controlPanel.style.cssText = `

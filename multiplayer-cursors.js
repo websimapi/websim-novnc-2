@@ -353,26 +353,28 @@ class MultiplayerCursors {
             transition: opacity 0.5s ease-out;
         `;
 
-        // Create cursor arrow SVG
+        // Create cursor arrow SVG with more prominent username display
         cursorElement.innerHTML = `
-            <svg width="20" height="20" viewBox="0 0 30 30" style="filter: drop-shadow(1px 1px 2px rgba(0,0,0,0.5)); position: absolute; top: -1.5px; left: -4px;">
+            <svg width="20" height="20" viewBox="0 0 30 30" style="filter: drop-shadow(2px 2px 4px rgba(0,0,0,0.7)); position: absolute; top: -1.5px; left: -4px;">
                
-            <path fill="${color}" stroke='#fff' stroke-width='1' stroke-linejoin='round' d='M18 14.88 8.16 3.15c-.26-.31-.76-.12-.76.28v15.31c0 .36.42.56.7.33l3.1-2.6 1.55 4.25c.08.22.33.34.55.26l1.61-.59a.43.43 0 0 0 .26-.55l-1.55-4.25h4.05c.36 0 .56-.42.33-.7Z'>
+            <path fill="${color}" stroke='#fff' stroke-width='2' stroke-linejoin='round' d='M18 14.88 8.16 3.15c-.26-.31-.76-.12-.76.28v15.31c0 .36.42.56.7.33l3.1-2.6 1.55 4.25c.08.22.33.34.55.26l1.61-.59a.43.43 0 0 0 .26-.55l-1.55-4.25h4.05c.36 0 .56-.42.33-.7Z'>
 </path>
 </svg>
             <div style="
                 position: absolute;
                 top: 15px;
                 left: 5px;
-                background: ${color};
+                background: linear-gradient(135deg, ${color}, ${color}dd);
                 color: white;
-                padding: 2px 6px;
-                border-radius: 3px;
-                font-size: 11px;
+                padding: 3px 8px;
+                border-radius: 4px;
+                font-size: 12px;
                 font-weight: bold;
                 white-space: nowrap;
-                box-shadow: 1px 1px 3px rgba(0,0,0,0.3);
-            ">${username}</div>
+                box-shadow: 2px 2px 6px rgba(0,0,0,0.5);
+                border: 1px solid rgba(255,255,255,0.3);
+                text-shadow: 1px 1px 2px rgba(0,0,0,0.7);
+            ">👤 ${username}</div>
         `;
 
         return {
@@ -414,9 +416,15 @@ class WebsimAI {
         this.aiCursor = null;
         this.actionInterval = null;
         this.lastScreenshot = null;
-        this.actionDelay = 2000; // 2 seconds between actions
-        this.maxActionsPerSession = 10;
+        this.actionDelay = 3000; // 3 seconds between action sequences
+        this.maxActionsPerSession = 20;
         this.currentActionCount = 0;
+        this.actionQueue = []; // Queue for planned actions
+        this.currentPlan = null; // Current multi-step plan
+        
+        // Bind methods to avoid 'this' issues
+        this.updateAICursorPosition = this.updateAICursorPosition.bind(this);
+        this.createAICursor = this.createAICursor.bind(this);
         
         this.init();
     }
@@ -433,33 +441,34 @@ class WebsimAI {
             position: fixed;
             pointer-events: none;
             z-index: 10001;
-            width: 24px;
-            height: 24px;
+            width: 28px;
+            height: 28px;
             display: block;
-            opacity: 0.9;
-            transition: all 0.3s ease;
+            opacity: 0.95;
+            transition: all 0.4s ease;
         `;
 
         this.aiCursor.innerHTML = `
-            <svg width="24" height="24" viewBox="0 0 30 30" style="filter: drop-shadow(2px 2px 4px rgba(0,0,0,0.7)); position: absolute; top: -2px; left: -5px;">
-                <path fill="#00ff88" stroke='#fff' stroke-width='2' stroke-linejoin='round' d='M18 14.88 8.16 3.15c-.26-.31-.76-.12-.76.28v15.31c0 .36.42.56.7.33l3.1-2.6 1.55 4.25c.08.22.33.34.55.26l1.61-.59a.43.43 0 0 0 .26-.55l-1.55-4.25h4.05c.36 0 .56-.42.33-.7Z'></path>
-                <circle cx="22" cy="8" r="3" fill="#00ff88" stroke="#fff" stroke-width="1"/>
-                <text x="22" y="10" text-anchor="middle" fill="#fff" font-size="8" font-weight="bold">AI</text>
+            <svg width="28" height="28" viewBox="0 0 30 30" style="filter: drop-shadow(3px 3px 6px rgba(0,0,0,0.8)); position: absolute; top: -3px; left: -6px;">
+                <path fill="#00ff88" stroke='#fff' stroke-width='2.5' stroke-linejoin='round' d='M18 14.88 8.16 3.15c-.26-.31-.76-.12-.76.28v15.31c0 .36.42.56.7.33l3.1-2.6 1.55 4.25c.08.22.33.34.55.26l1.61-.59a.43.43 0 0 0 .26-.55l-1.55-4.25h4.05c.36 0 .56-.42.33-.7Z'></path>
+                <circle cx="23" cy="7" r="4" fill="#00ff88" stroke="#fff" stroke-width="2"/>
+                <text x="23" y="9" text-anchor="middle" fill="#fff" font-size="7" font-weight="bold">AI</text>
             </svg>
             <div style="
                 position: absolute;
-                top: 18px;
-                left: 8px;
+                top: 20px;
+                left: 10px;
                 background: linear-gradient(45deg, #00ff88, #00cc6a);
                 color: white;
-                padding: 3px 8px;
-                border-radius: 4px;
-                font-size: 12px;
+                padding: 4px 10px;
+                border-radius: 6px;
+                font-size: 13px;
                 font-weight: bold;
                 white-space: nowrap;
-                box-shadow: 2px 2px 6px rgba(0,0,0,0.4);
-                border: 1px solid rgba(255,255,255,0.3);
-            ">Websim AI</div>
+                box-shadow: 3px 3px 8px rgba(0,0,0,0.6);
+                border: 2px solid rgba(255,255,255,0.4);
+                text-shadow: 1px 1px 2px rgba(0,0,0,0.8);
+            ">🤖 Websim AI</div>
         `;
 
         document.body.appendChild(this.aiCursor);
@@ -474,17 +483,18 @@ class WebsimAI {
             right: 10px;
             background: rgba(0, 0, 0, 0.9);
             color: white;
-            padding: 10px;
+            padding: 12px;
             border-radius: 8px;
             font-family: Arial, sans-serif;
             font-size: 12px;
             z-index: 10002;
             border: 1px solid #00ff88;
             backdrop-filter: blur(5px);
+            min-width: 200px;
         `;
 
         controlPanel.innerHTML = `
-            <div style="margin-bottom: 8px; font-weight: bold; color: #00ff88;">🤖 Websim AI</div>
+            <div style="margin-bottom: 8px; font-weight: bold; color: #00ff88;">🤖 Websim AI Controller</div>
             <button id="aiToggle" style="
                 background: #00ff88;
                 color: black;
@@ -503,17 +513,23 @@ class WebsimAI {
                 border-radius: 4px;
                 cursor: pointer;
                 font-weight: bold;
-            ">Screenshot</button>
+            ">Analyze</button>
             <div id="aiStatus" style="
                 margin-top: 8px;
                 font-size: 11px;
-                color: #888;
+                color: #ccc;
+                word-wrap: break-word;
             ">Status: Idle</div>
             <div id="aiActions" style="
                 margin-top: 4px;
                 font-size: 11px;
                 color: #888;
-            ">Actions: 0/10</div>
+            ">Actions: 0/20</div>
+            <div id="aiQueue" style="
+                margin-top: 4px;
+                font-size: 11px;
+                color: #666;
+            ">Queue: 0 pending</div>
         `;
 
         document.body.appendChild(controlPanel);
@@ -524,8 +540,16 @@ class WebsimAI {
         });
 
         document.getElementById('aiScreenshot').addEventListener('click', () => {
-            this.takeScreenshotAndAnalyze();
+            this.createActionPlan();
         });
+
+        // Update queue display periodically
+        setInterval(() => {
+            const queueDisplay = document.getElementById('aiQueue');
+            if (queueDisplay) {
+                queueDisplay.textContent = `Queue: ${this.actionQueue.length} pending`;
+            }
+        }, 1000);
     }
 
     toggleAI() {
@@ -576,68 +600,197 @@ class WebsimAI {
             return;
         }
 
+        // If we have queued actions, execute them first
+        if (this.actionQueue.length > 0) {
+            await this.executeQueuedAction();
+            return;
+        }
+
         this.currentActionCount++;
         document.getElementById('aiActions').textContent = `Actions: ${this.currentActionCount}/${this.maxActionsPerSession}`;
 
         try {
-            // Take screenshot and analyze
-            const analysis = await this.takeScreenshotAndAnalyze();
+            // Take screenshot and create comprehensive plan
+            const plan = await this.createActionPlan();
             
-            if (analysis) {
-                await this.executeAIAction(analysis);
+            if (plan && plan.actions && plan.actions.length > 0) {
+                this.currentPlan = plan;
+                this.actionQueue = [...plan.actions];
+                this.sendAIChatMessage(`🧠 New Plan: ${plan.goal} (${plan.actions.length} steps)`);
+                
+                // Start executing the plan
+                await this.executeQueuedAction();
             }
 
         } catch (error) {
-            console.error('AI action error:', error);
+            console.error('AI planning error:', error);
+            this.sendAIChatMessage(`❌ Planning failed: ${error.message}`);
         }
     }
 
-    async executeAIAction(analysis) {
-        if (!analysis || !this.isActive) return;
+    async executeQueuedAction() {
+        if (this.actionQueue.length === 0) return;
 
+        const action = this.actionQueue.shift();
         const status = document.getElementById('aiStatus');
-        status.textContent = `Status: ${analysis.action} - ${analysis.reasoning}`;
+        
+        status.textContent = `Status: ${action.type} - ${action.description}`;
+        this.sendAIChatMessage(`🎯 Step ${this.currentPlan.actions.length - this.actionQueue.length}/${this.currentPlan.actions.length}: ${action.description}`);
 
-        // Send chat message about the action
-        this.sendAIChatMessage(`🤖 AI Action: ${analysis.action} - ${analysis.reasoning}`);
+        try {
+            switch (action.type) {
+                case 'click':
+                    if (action.coordinates) {
+                        await this.simulateClick(action.coordinates.x, action.coordinates.y);
+                    }
+                    break;
 
-        switch (analysis.action) {
-            case 'click':
-                if (analysis.coordinates) {
-                    await this.simulateClick(analysis.coordinates.x, analysis.coordinates.y);
-                }
-                break;
+                case 'type':
+                    if (action.text) {
+                        await this.simulateTyping(action.text);
+                    }
+                    break;
 
-            case 'type':
-                if (analysis.text) {
-                    await this.simulateTyping(analysis.text);
-                }
-                break;
+                case 'navigate':
+                    await this.navigateToWebsim();
+                    break;
 
-            case 'navigate':
-                // Navigate to websim.com
-                await this.navigateToWebsim();
-                break;
+                case 'scroll':
+                    await this.simulateScroll(action.direction || 'down', action.amount || 3);
+                    break;
 
-            case 'wait':
-                // Just wait for next cycle
-                console.log('AI waiting:', analysis.reasoning);
-                break;
+                case 'key_combo':
+                    if (action.keys) {
+                        await this.sendVNCKeyCombo(action.keys);
+                    }
+                    break;
+
+                case 'wait':
+                    await this.delay(action.duration || 2000);
+                    break;
+            }
+
+            // If more actions in queue, schedule next one
+            if (this.actionQueue.length > 0) {
+                setTimeout(() => {
+                    this.executeQueuedAction();
+                }, action.delay || 1000);
+            } else {
+                this.sendAIChatMessage(`✅ Plan completed! Taking new screenshot to assess results.`);
+                // Take a new screenshot after plan completion
+                setTimeout(() => {
+                    this.takeScreenshotAndAnalyze();
+                }, 2000);
+            }
+
+        } catch (error) {
+            console.error('Action execution error:', error);
+            this.sendAIChatMessage(`❌ Action failed: ${action.description} - ${error.message}`);
         }
     }
 
-    sendAIChatMessage(message) {
-        if (!this.mp.room) return;
+    async createActionPlan() {
+        if (!this.mp.canvas) return null;
 
-        // Send AI chat message via multiplayer
-        this.mp.room.send({
-            type: 'chat',
-            message: message,
-            username: 'Websim AI',
-            timestamp: Date.now(),
-            echo: true,
-            isAI: true
-        });
+        try {
+            this.sendAIChatMessage(`📸 Analyzing current state and creating action plan...`);
+
+            // Take screenshot
+            const blob = await new Promise(resolve => {
+                this.mp.canvas.toBlob(resolve, 'image/png');
+            });
+
+            const dataUrl = await this.blobToDataURL(blob);
+            
+            // Create comprehensive plan with AI
+            const plan = await this.analyzePage(dataUrl);
+            
+            this.lastScreenshot = {
+                blob: blob,
+                dataUrl: dataUrl,
+                plan: plan,
+                timestamp: Date.now()
+            };
+
+            console.log('AI Action Plan:', plan);
+            return plan;
+
+        } catch (error) {
+            this.sendAIChatMessage(`❌ Planning failed: ${error.message}`);
+            console.error('Planning error:', error);
+            return null;
+        }
+    }
+
+    async analyzePage(imageDataUrl) {
+        try {
+            const completion = await websim.chat.completions.create({
+                messages: [
+                    {
+                        role: "system",
+                        content: `You are Websim AI, an advanced assistant specialized in navigating websim.com to create interactive web content.
+
+Your primary goal: Navigate to websim.com and use the prompt input to create something interesting.
+
+Current context awareness:
+- This is a VNC session showing a desktop/browser
+- You need to identify the current state and plan multiple sequential actions
+- Focus on websim.com tasks only
+- Plan 3-7 actions per sequence for efficiency
+
+Respond with JSON containing a comprehensive action plan:
+{
+  "current_state": "description of what you see",
+  "goal": "what you want to accomplish",
+  "actions": [
+    {
+      "type": "click|type|navigate|scroll|key_combo|wait",
+      "description": "clear description of this step",
+      "coordinates": {"x": percentage, "y": percentage},
+      "text": "text to type if needed",
+      "keys": ["ctrl", "a"] // for key combinations,
+      "direction": "up|down", // for scroll
+      "amount": 3, // scroll amount
+      "delay": 1000 // milliseconds to wait before next action
+    }
+  ],
+  "reasoning": "why this sequence of actions will accomplish the goal"
+}`
+                    },
+                    {
+                        role: "user",
+                        content: [
+                            {
+                                type: "text",
+                                text: "Analyze this VNC screenshot and create a detailed action plan to navigate websim.com and use it effectively. Plan multiple steps in sequence. Coordinates should be percentages (0-100)."
+                            },
+                            {
+                                type: "image_url",
+                                image_url: { url: imageDataUrl }
+                            }
+                        ]
+                    }
+                ],
+                json: true
+            });
+
+            return JSON.parse(completion.content);
+
+        } catch (error) {
+            console.error('AI analysis error:', error);
+            return {
+                current_state: "Analysis failed",
+                goal: "Wait and retry",
+                actions: [
+                    {
+                        type: "wait",
+                        description: "Analysis failed, waiting before retry",
+                        delay: 3000
+                    }
+                ],
+                reasoning: "AI analysis encountered an error, waiting before next attempt"
+            };
+        }
     }
 
     async simulateClick(percentX, percentY) {
@@ -796,6 +949,29 @@ Respond with JSON containing:
                 action: "wait",
                 reasoning: "Analysis failed, waiting for next cycle"
             };
+        }
+    }
+
+    async simulateScroll(direction, amount) {
+        const rfb = window.rfb || (window.UI && window.UI.rfb);
+        if (!rfb) return;
+
+        this.sendAIChatMessage(`📜 Scrolling ${direction} (${amount} steps)`);
+
+        // Send scroll events
+        for (let i = 0; i < amount; i++) {
+            if (direction === 'down') {
+                // Scroll down (button 5)
+                rfb.sendPointerEvent(this.mp.canvasRect.width/2, this.mp.canvasRect.height/2, 0x10);
+                await this.delay(100);
+                rfb.sendPointerEvent(this.mp.canvasRect.width/2, this.mp.canvasRect.height/2, 0x00);
+            } else {
+                // Scroll up (button 4)
+                rfb.sendPointerEvent(this.mp.canvasRect.width/2, this.mp.canvasRect.height/2, 0x08);
+                await this.delay(100);
+                rfb.sendPointerEvent(this.mp.canvasRect.width/2, this.mp.canvasRect.height/2, 0x00);
+            }
+            await this.delay(200);
         }
     }
 

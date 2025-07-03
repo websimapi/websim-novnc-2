@@ -884,6 +884,40 @@ Respond with JSON containing:
         });
     }
 
+    updateAICursorPosition() {
+        if (!this.aiCursor || !this.mp.canvasRect) return;
+
+        // Convert percentage to screen coordinates
+        const x = this.mp.canvasRect.left + (this.position.x / 100) * this.mp.canvasRect.width;
+        const y = this.mp.canvasRect.top + (this.position.y / 100) * this.mp.canvasRect.height;
+
+        // Update AI cursor position
+        this.aiCursor.style.left = x + 'px';
+        this.aiCursor.style.top = y + 'px';
+    }
+
+    async animateToPosition(percentX, percentY) {
+        if (!this.aiCursor || !this.mp.canvasRect) return;
+
+        const steps = 20;
+        const startX = this.position.x;
+        const startY = this.position.y;
+        const deltaX = percentX - startX;
+        const deltaY = percentY - startY;
+
+        for (let i = 0; i <= steps; i++) {
+            const progress = i / steps;
+            const currentX = startX + (deltaX * progress);
+            const currentY = startY + (deltaY * progress);
+
+            this.position.x = currentX;
+            this.position.y = currentY;
+            this.updateAICursorPosition();
+
+            await this.delay(50); // Small delay for smooth animation
+        }
+    }
+
     delay(ms) {
         return new Promise(resolve => setTimeout(resolve, ms));
     }
